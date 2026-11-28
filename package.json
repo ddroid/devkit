@@ -1,21 +1,50 @@
 {
-  "name": "theme-widget",
+  "name": "devkit",
   "version": "1.0.0",
-  "description": "theme widget component",
-  "main": "index.js",
+  "description": "Datashell devkit UI (theme_widget and its internal modules)",
+  "main": "src/node_modules/theme_widget/theme_widget.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "start": "budo web/page.js:bundle.js --dir . --live --open -- -i STATE",
+    "build": "browserify web/page.js -i STATE -o bundle.js",
+    "lint": "standardx --fix"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/playproject-ui/theme-widget.git"
+    "url": "git+https://github.com/playproject-ui/devkit.git"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "type": "commonjs",
   "bugs": {
-    "url": "https://github.com/playproject-ui/theme-widget/issues"
+    "url": "https://github.com/playproject-ui/devkit/issues"
   },
-  "homepage": "https://github.com/playproject-ui/theme-widget#readme"
+  "homepage": "https://github.com/playproject-ui/devkit#readme",
+  "devDependencies": {
+    "browserify": "^17.0.1",
+    "budo": "^11.8.4",
+    "standardx": "^7.0.0"
+  },
+  "eslintConfig": {
+    "env": {
+      "browser": true
+    },
+    "rules": {
+      "camelcase": 0,
+      "indent": [
+        "error",
+        2
+      ]
+    }
+  },
+  "standardx": {
+    "ignore": [
+      "**/node_modules/**",
+      "**/bundle.js",
+      "!**/src/node_modules/**"
+    ]
+  },
+  "dependencies": {
+    "graph-explorer": "github:ddroid/graph-explorer#9373079f78ab5c56ac7e02a9e2d234f5de8ff631"
+  }
 }
