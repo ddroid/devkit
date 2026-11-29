@@ -3196,9 +3196,7 @@ function net(id) {
 (function (__filename){(function (){
 const STATE = require('STATE')
 const statedb = STATE(__filename)
-statedb.admin()
-const { id, sdb } = statedb(defaults)
-const { drive } = sdb
+const { get } = statedb(defaults)
 const net = require('net_helper')
 const DOCS = require('DOCS')
 const docs_admin = DOCS(__filename)().admin
@@ -3206,7 +3204,9 @@ const theme_widget = require('theme_widget')
 
 module.exports = app
 
-async function app () {
+async function app (opts) {
+  const { id, sdb } = await get(opts.sid)
+  const { drive } = sdb
   const on = {
     style: inject
   }
@@ -3215,18 +3215,24 @@ async function app () {
   const shadow = el.attachShadow({ mode: 'closed' })
   const sheet = new CSSStyleSheet()
   shadow.adoptedStyleSheets = [sheet]
-  document.body.style.margin = 0
 
   const { io, _ } = net(id)
   io.on = {
     theme_widget: io_theme_widget()
   }
 
-  const [sub] = await sdb.watch(onbatch)
-  const devkit_el = await theme_widget({ ...sub }, io.invite('theme_widget', { up: id }))
-  shadow.append(devkit_el)
+  const subs = await sdb.watch(onbatch)
+  const sub = find_sub('theme_widget')
+  if (sub) {
+    const devkit_el = await theme_widget({ ...sub }, io.invite('theme_widget', { up: id }))
+    shadow.append(devkit_el)
+  } else {
+    console.error('app: no sub found for "theme_widget", devkit will not render')
+  }
 
   return el
+
+  function find_sub (name) { return subs.find(sub => sub.type && sub.type.endsWith(`>${name}`)) }
 
   async function onbatch (batch) {
     for (const { type, paths } of batch) {
@@ -3296,16 +3302,28 @@ function defaults () {
     }
   }
   return {
+    api,
     _: {
-      net_helper: 0,
-      DOCS: 0,
-      theme_widget: {
-        $: '',
-        0: '',
-        mapping
-      }
+      net_helper: { $: '' },
+      DOCS: { $: '' },
+      theme_widget: { $: '' }
     },
-    drive
+    drive: {}
+  }
+
+  function api () {
+    return {
+      _: {
+        net_helper: { 0: '' },
+        DOCS: { 0: '' },
+        theme_widget: {
+          $: '',
+          0: '',
+          mapping
+        }
+      },
+      drive
+    }
   }
 }
 
@@ -10550,6 +10568,11 @@ function fallback_module () {
 
 }).call(this)}).call(this,"/src/node_modules/theme_widget/theme_widget.js")
 },{"STATE":1,"net_helper":18,"program_container":20,"taskbar":27}],29:[function(require,module,exports){
+(function (__filename){(function (){
+const STATE = require('STATE')
+const statedb = STATE(__filename)
+statedb.admin()
+const { sdb } = statedb(defaults)
 const app = require('../src/app')
 config().then(boot_default_page)
 
@@ -10563,11 +10586,39 @@ async function config () {
   meta.setAttribute('content', 'width=device-width,initial-scale=1.0')
   document.head.append(meta)
   document.head.insertAdjacentHTML('beforeend', loadFont)
+  document.body.style.margin = 0
   await document.fonts.ready
 }
 
 async function boot_default_page () {
-  document.body.append(await app())
+  const subs = await sdb.watch(onbatch)
+  const opts = subs.find(sub => sub.type && sub.type.endsWith('>../src/app'))
+  if (!opts) return console.error('page: no sub found for "../src/app", app will not render')
+  document.body.append(await app(opts))
 }
 
-},{"../src/app":4}]},{},[29]);
+function onbatch (batch) {}
+
+function defaults () {
+  const datasets = [
+    'style', 'count', 'commands', 'icons', 'scroll', 'actions', 'hardcons',
+    'files', 'highlight', 'active_tab', 'entries', 'runtime', 'mode', 'flags',
+    'keybinds', 'undo', 'focused', 'temp_actions', 'temp_quick_actions',
+    'prefs', 'variables', 'data', 'docs_style', 'docs'
+  ]
+  const mapping = {}
+  const drive = {}
+  for (const name of datasets) {
+    mapping[name] = name
+    drive[`${name}/`] = {}
+  }
+  return {
+    _: {
+      '../src/app': { $: '', 0: '', mapping }
+    },
+    drive
+  }
+}
+
+}).call(this)}).call(this,"/web/page.js")
+},{"../src/app":4,"STATE":1}]},{},[29]);
