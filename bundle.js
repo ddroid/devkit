@@ -3200,7 +3200,7 @@ const { get } = statedb(defaults)
 const net = require('net_helper')
 const DOCS = require('DOCS')
 const docs_admin = DOCS(__filename)().admin
-const theme_widget = require('theme_widget')
+const devkit = require('./devkit')
 
 module.exports = app
 
@@ -3218,16 +3218,16 @@ async function app (opts) {
 
   const { io, _ } = net(id)
   io.on = {
-    theme_widget: io_theme_widget()
+    devkit: io_devkit()
   }
 
   const subs = await sdb.watch(onbatch)
-  const sub = find_sub('theme_widget')
+  const sub = find_sub('./devkit')
   if (sub) {
-    const devkit_el = await theme_widget({ ...sub }, io.invite('theme_widget', { up: id }))
+    const devkit_el = await devkit({ ...sub }, io.invite('devkit', { up: id }))
     shadow.append(devkit_el)
   } else {
-    console.error('app: no sub found for "theme_widget", devkit will not render')
+    console.error('app: no sub found for "./devkit", devkit will not render')
   }
 
   return el
@@ -3253,7 +3253,7 @@ async function app (opts) {
     console.warn('app: invalid batch', { cause: { data, type } })
   }
 
-  function io_theme_widget () {
+  function io_devkit () {
     return function onmessage_from_devkit (msg) {
       const action_handlers = {
         set_docs_mode: handle_set_docs_mode,
@@ -3269,11 +3269,11 @@ async function app (opts) {
     function handle_focused_app_changed (msg) {
       const actions = get_actions(msg.data.sid)
       const refs = msg.head ? { cause: msg.head } : {}
-      _.theme_widget('update_actions_for_app', refs, actions)
-      _.theme_widget('update_quick_actions_for_app', refs, actions)
-      _.theme_widget('update_steps_wizard_for_app', refs, actions)
+      _.devkit('update_actions_for_app', refs, actions)
+      _.devkit('update_quick_actions_for_app', refs, actions)
+      _.devkit('update_steps_wizard_for_app', refs, actions)
     }
-    function handle_unknown (msg) { console.warn('app: unhandled message from theme_widget', msg) }
+    function handle_unknown (msg) { console.warn('app: unhandled message from devkit', msg) }
   }
 
   function get_actions (sid) {
@@ -3306,7 +3306,7 @@ function defaults () {
     _: {
       net_helper: { $: '' },
       DOCS: { $: '' },
-      theme_widget: { $: '' }
+      './devkit': { $: '' }
     },
     drive: {}
   }
@@ -3316,7 +3316,7 @@ function defaults () {
       _: {
         net_helper: { 0: '' },
         DOCS: { 0: '' },
-        theme_widget: {
+        './devkit': {
           $: '',
           0: '',
           mapping
@@ -3328,7 +3328,294 @@ function defaults () {
 }
 
 }).call(this)}).call(this,"/src/app.js")
-},{"DOCS":6,"STATE":1,"net_helper":18,"theme_widget":28}],5:[function(require,module,exports){
+},{"./devkit":5,"DOCS":7,"STATE":1,"net_helper":19}],5:[function(require,module,exports){
+(function (__filename){(function (){
+const STATE = require('STATE')
+const statedb = STATE(__filename)
+const { get } = statedb(fallback_module)
+const net = require('net_helper')
+
+const program_container = require('program_container')
+const taskbar = require('taskbar')
+
+module.exports = devkit
+
+async function devkit (opts, invite) {
+  const { id, sdb } = await get(opts.sid)
+  const { drive } = sdb
+
+  const on = {
+    style: inject,
+    focused: handle_focused
+  }
+
+  // Inline focus tracking (merged from focus_tracker)
+  let last_focused = null
+  const { io, _ } = net(id)
+
+  const el = document.createElement('div')
+  const shadow = el.attachShadow({ mode: 'closed' })
+  shadow.innerHTML = `
+  <div class="theme-widget main">
+    <div class="program-container-slot"></div>
+    <div class="taskbar-slot"></div>
+  </div>
+  `
+  const sheet = new CSSStyleSheet()
+  shadow.adoptedStyleSheets = [sheet]
+  const program_container_slot = shadow.querySelector('.program-container-slot')
+  const taskbar_slot = shadow.querySelector('.taskbar-slot')
+
+  const subs = await sdb.watch(onbatch)
+
+  let program_container_el = null
+  let taskbar_el = null
+  const program_container_queue = []
+  io.on = {
+    up: io_up(),
+    program_container: io_program_container(),
+    taskbar: io_taskbar()
+  }
+  if (invite) io.accept(invite)
+
+  taskbar_el = await taskbar({ ...subs[1] }, io.invite('taskbar', { up: id }))
+  taskbar_el.classList.add('taskbar')
+  taskbar_slot.replaceWith(taskbar_el)
+
+  program_container_el = await program_container({ ...subs[0] }, io.invite('program_container', { up: id }))
+  program_container_queue.splice(0).forEach(send_program_container)
+  program_container_el.classList.add('program-container')
+  program_container_slot.replaceWith(program_container_el)
+
+  return el
+
+  async function onbatch (batch) {
+    for (const { type, paths } of batch) {
+      const data = await Promise.all(paths.map(load_path_raw))
+      const func = on[type] || fail
+      func({ data, type })
+    }
+
+    function load_path_raw (path) { return drive.get(path).then(read_drive_file_raw) }
+    function read_drive_file_raw (file) { return file.raw }
+  }
+
+  function inject ({ data }) { sheet.replaceSync(data[0]) }
+
+  // Inline focus tracker: reads persisted focused value to keep last_focused in sync
+  function handle_focused ({ data }) {
+    const focused = typeof data[0] === 'string' ? JSON.parse(data[0]) : data[0]
+    last_focused = focused.value
+  }
+
+  function fail ({ data, type }) { console.warn('invalid message', { cause: { data, type } }) }
+
+  function io_up () {
+    return function onmessage_from_root (msg) {
+      const action_handlers = {
+        update_actions_for_app: root_update_actions_for_app,
+        update_quick_actions_for_app: root_forward_taskbar,
+        update_steps_wizard_for_app: root_forward_taskbar,
+        tile_focus_changed: root_forward_taskbar,
+        show_collapsed_tab_group: root_forward_taskbar,
+        hide_collapsed_tab_group: root_forward_taskbar
+      }
+      const handler = action_handlers[msg.type] || fail
+      handler(msg)
+
+      function root_update_actions_for_app (msg) {
+        send_program_container(msg)
+      }
+
+      function root_forward_taskbar (msg) { _.taskbar(msg.type, msg.head ? { cause: msg.head } : {}, msg.data) }
+    }
+  }
+
+  // Inline focus tracker: handles ui_focus messages from children
+  function handle_ui_focus (msg) {
+    if (last_focused !== msg.data.type) {
+      _.up('focused_app_changed', {}, msg.data)
+    }
+    drive.put('focused/current.json', { value: msg.data.type })
+  }
+
+  // ---------
+  // PROTOCOLS
+  // ---------
+  function io_program_container () {
+    return function program_container_protocol (msg) {
+      const action_handlers = {
+        ui_focus: program_container_forward_ui_focus,
+        set_doc_display_handler: program_container_forward_up,
+        action_auto_completed: program_container_forward_up,
+        action_complete: program_container_forward_up
+      }
+      const handler = action_handlers[msg.type] || program_container_forward_taskbar
+      handler(msg)
+
+      function program_container_forward_ui_focus (msg) { handle_ui_focus(msg) }
+      function program_container_forward_up (msg) { _.up(msg.type, msg.head ? { cause: msg.head } : {}, msg.data) }
+      function program_container_forward_taskbar (msg) { _.taskbar(msg.type, msg.head ? { cause: msg.head } : {}, msg.data) }
+    }
+  }
+
+  function io_taskbar () {
+    return function taskbar_protocol (msg) {
+      const action_handlers = {
+        ui_focus: taskbar_forward_ui_focus,
+        docs_toggle: taskbar_docs_toggle,
+        set_docs_mode: taskbar_forward_up,
+        action_auto_completed: taskbar_forward_up,
+        action_complete: taskbar_forward_up,
+        link_tab_close_clicked: taskbar_forward_up,
+        link_tab_clicked: taskbar_forward_up,
+        tab_group_tile_clicked: taskbar_forward_up
+      }
+      const handler = action_handlers[msg.type] || taskbar_forward_program_container
+      handler(msg)
+
+      function taskbar_forward_ui_focus (msg) { handle_ui_focus(msg) }
+      function taskbar_forward_up (msg) { _.up(msg.type, msg.head ? { cause: msg.head } : {}, msg.data) }
+      function taskbar_forward_program_container (msg) { send_program_container(msg) }
+      function taskbar_docs_toggle (msg) { send_program_container(msg) }
+    }
+  }
+
+  // messages for program_container wait in the queue until it has accepted its invite
+  function send_program_container (msg) {
+    if (!_.program_container) return program_container_queue.push(msg)
+    _.program_container(msg.type, msg.head ? { cause: msg.head } : {}, msg.data)
+  }
+}
+
+function fallback_module () {
+  return {
+    api: fallback_instance,
+    _: {
+      program_container: {
+        $: ''
+      },
+      taskbar: {
+        $: ''
+      },
+      net_helper: {
+        $: ''
+      }
+    },
+    drive: {}
+  }
+
+  function fallback_instance () {
+    return {
+      _: {
+        program_container: {
+          0: '',
+          mapping: {
+            style: 'style',
+            icons: 'icons',
+            commands: 'commands',
+            scroll: 'scroll',
+            actions: 'actions',
+            hardcons: 'hardcons',
+            files: 'files',
+            highlight: 'highlight',
+            active_tab: 'active_tab',
+            entries: 'entries',
+            runtime: 'runtime',
+            mode: 'mode',
+            flags: 'flags',
+            keybinds: 'keybinds',
+            undo: 'undo',
+            focused: 'focused',
+            temp_actions: 'temp_actions',
+            temp_quick_actions: 'temp_quick_actions',
+            prefs: 'prefs',
+            variables: 'variables',
+            data: 'data',
+            docs: 'docs',
+            docs_style: 'docs_style'
+          }
+        },
+        taskbar: {
+          0: '',
+          mapping: {
+            style: 'style',
+            icons: 'icons',
+            actions: 'actions',
+            prefs: 'prefs',
+            variables: 'variables',
+            data: 'data',
+            hardcons: 'hardcons',
+            docs: 'docs'
+          }
+        },
+        net_helper: {
+          0: ''
+        }
+      },
+      drive: {
+        'style/': {
+          'theme.css': {
+            raw: `
+              .theme-widget {
+                display: flex;
+                flex-direction: column;
+                width: 100%;
+                height: 100%;
+                background: #131315;
+                min-height: 0;
+                min-width: 400px;
+              }
+              .program-container {
+                flex: 1 1 auto;
+                min-height: 0;
+                height: 100%;
+              }
+              .taskbar {
+                flex: 0 0 auto;
+                width: 100%;
+                z-index: 10;
+              }
+            `
+          }
+        },
+        'flags/': {},
+        'commands/': {},
+        'icons/': {},
+        'scroll/': {},
+        'actions/': {},
+        'hardcons/': {},
+        'files/': {},
+        'highlight/': {},
+        'active_tab/': {},
+        'entries/': {},
+        'runtime/': {},
+        'mode/': {},
+        'keybinds/': {},
+        'undo/': {},
+        'focused/': {
+          'current.json': {
+            raw: { value: 'default' }
+          }
+        },
+        'temp_actions/': {},
+        'temp_quick_actions/': {},
+        'prefs/': {},
+        'variables/': {},
+        'data/': {},
+        'docs_style/': {},
+        'docs/': {
+          'README.md': {
+            $ref: '../README.md'
+          }
+        }
+      }
+    }
+  }
+}
+
+}).call(this)}).call(this,"/src/devkit.js")
+},{"STATE":1,"net_helper":19,"program_container":21,"taskbar":28}],6:[function(require,module,exports){
 (function (global){(function (){
 module.exports = function DEBUG (filename) {
   return function (sid) { return create_context(filename, sid) }
@@ -3380,7 +3667,7 @@ function create_context (filename, sid) {
 }
 
 }).call(this)}).call(this,typeof global !== "undefined" ? global : typeof self !== "undefined" ? self : typeof window !== "undefined" ? window : {})
-},{}],6:[function(require,module,exports){
+},{}],7:[function(require,module,exports){
 (function (global){(function (){
 module.exports = function DOCS (filename) {
   return function create_docs (sid) { return create_context(filename, sid) }
@@ -3596,7 +3883,7 @@ function create_context (filename, sid) {
 }
 
 }).call(this)}).call(this,typeof global !== "undefined" ? global : typeof self !== "undefined" ? self : typeof window !== "undefined" ? window : {})
-},{}],7:[function(require,module,exports){
+},{}],8:[function(require,module,exports){
 (function (__filename){(function (){
 const STATE = require('STATE')
 const statedb = STATE(__filename)
@@ -3897,7 +4184,7 @@ function fallback_module () {
 }
 
 }).call(this)}).call(this,"/src/node_modules/action_bar/action_bar.js")
-},{"DOCS":6,"STATE":1,"net_helper":18,"quick_actions":21}],8:[function(require,module,exports){
+},{"DOCS":7,"STATE":1,"net_helper":19,"quick_actions":22}],9:[function(require,module,exports){
 (function (__filename){(function (){
 const STATE = require('STATE')
 const statedb = STATE(__filename)
@@ -4337,7 +4624,7 @@ function fallback_module () {
 }
 
 }).call(this)}).call(this,"/src/node_modules/action_executor/action_executor.js")
-},{"STATE":1,"net_helper":18,"program":19,"steps_wizard":22}],9:[function(require,module,exports){
+},{"STATE":1,"net_helper":19,"program":20,"steps_wizard":23}],10:[function(require,module,exports){
 (function (__filename){(function (){
 const STATE = require('STATE')
 const statedb = STATE(__filename)
@@ -4684,7 +4971,7 @@ function fallback_module () {
 }
 
 }).call(this)}).call(this,"/src/node_modules/actions/actions.js")
-},{"DOCS":6,"STATE":1,"net_helper":18}],10:[function(require,module,exports){
+},{"DOCS":7,"STATE":1,"net_helper":19}],11:[function(require,module,exports){
 (function (__filename){(function (){
 const STATE = require('STATE')
 const statedb = STATE(__filename)
@@ -5323,7 +5610,7 @@ function fallback_module () {
 }
 
 }).call(this)}).call(this,"/src/node_modules/console_history/console_history.js")
-},{"DEBUG":5,"DOCS":6,"STATE":1,"net_helper":18}],11:[function(require,module,exports){
+},{"DEBUG":6,"DOCS":7,"STATE":1,"net_helper":19}],12:[function(require,module,exports){
 (function (__filename){(function (){
 const STATE = require('STATE')
 const statedb = STATE(__filename)
@@ -5472,7 +5759,7 @@ function fallback_module () {
 }
 
 }).call(this)}).call(this,"/src/node_modules/docs_window/docs_window.js")
-},{"STATE":1,"net_helper":18}],12:[function(require,module,exports){
+},{"STATE":1,"net_helper":19}],13:[function(require,module,exports){
 (function (__filename){(function (){
 const STATE = require('STATE')
 const statedb = STATE(__filename)
@@ -5675,7 +5962,7 @@ function fallback_module () {
 }
 
 }).call(this)}).call(this,"/src/node_modules/form_click_rate_test/form_click_rate_test.js")
-},{"DOCS":6,"STATE":1,"net_helper":18}],13:[function(require,module,exports){
+},{"DOCS":7,"STATE":1,"net_helper":19}],14:[function(require,module,exports){
 (function (__filename){(function (){
 const STATE = require('STATE')
 const statedb = STATE(__filename)
@@ -5881,7 +6168,7 @@ function fallback_module () {
 }
 
 }).call(this)}).call(this,"/src/node_modules/form_input/form_input.js")
-},{"STATE":1,"net_helper":18}],14:[function(require,module,exports){
+},{"STATE":1,"net_helper":19}],15:[function(require,module,exports){
 (function (__filename){(function (){
 const STATE = require('STATE')
 const statedb = STATE(__filename)
@@ -6054,7 +6341,7 @@ function fallback_module () {
 }
 
 }).call(this)}).call(this,"/src/node_modules/form_tile_split_choice/form_tile_split_choice.js")
-},{"STATE":1,"net_helper":18}],15:[function(require,module,exports){
+},{"STATE":1,"net_helper":19}],16:[function(require,module,exports){
 (function (__filename){(function (){
 const STATE = require('STATE')
 const statedb = STATE(__filename)
@@ -6335,7 +6622,7 @@ function fallback_module () {
 }
 
 }).call(this)}).call(this,"/src/node_modules/graph_viewer/graph_viewer.js")
-},{"./graphdb":16,"STATE":1,"graph-explorer":2,"net_helper":18}],16:[function(require,module,exports){
+},{"./graphdb":17,"STATE":1,"graph-explorer":2,"net_helper":19}],17:[function(require,module,exports){
 module.exports = graphdb
 
 function graphdb (entries) {
@@ -6364,7 +6651,7 @@ function graphdb (entries) {
   function raw () { return entries }
 }
 
-},{}],17:[function(require,module,exports){
+},{}],18:[function(require,module,exports){
 (function (__filename){(function (){
 const STATE = require('STATE')
 const statedb = STATE(__filename)
@@ -6579,7 +6866,7 @@ function fallback_module () {
 }
 
 }).call(this)}).call(this,"/src/node_modules/input_test/input_test.js")
-},{"STATE":1,"net_helper":18}],18:[function(require,module,exports){
+},{"STATE":1,"net_helper":19}],19:[function(require,module,exports){
 (function (__filename){(function (){
 module.exports = net
 
@@ -6638,7 +6925,7 @@ function net (id) {
 }
 
 }).call(this)}).call(this,"/src/node_modules/net_helper/net_helper.js")
-},{}],19:[function(require,module,exports){
+},{}],20:[function(require,module,exports){
 (function (__filename){(function (){
 const STATE = require('STATE')
 const statedb = STATE(__filename)
@@ -6758,7 +7045,7 @@ function fallback_module () {
 }
 
 }).call(this)}).call(this,"/src/node_modules/program/program.js")
-},{"STATE":1,"form_click_rate_test":12,"form_input":13,"form_tile_split_choice":14,"input_test":17,"net_helper":18}],20:[function(require,module,exports){
+},{"STATE":1,"form_click_rate_test":13,"form_input":14,"form_tile_split_choice":15,"input_test":18,"net_helper":19}],21:[function(require,module,exports){
 (function (__filename){(function (){
 const STATE = require('STATE')
 const statedb = STATE(__filename)
@@ -7267,7 +7554,7 @@ function fallback_module () {
 }
 
 }).call(this)}).call(this,"/src/node_modules/program_container/program_container.js")
-},{"STATE":1,"actions":9,"console_history":10,"docs_window":11,"graph_viewer":15,"net_helper":18,"tabbed_editor":23}],21:[function(require,module,exports){
+},{"STATE":1,"actions":10,"console_history":11,"docs_window":12,"graph_viewer":16,"net_helper":19,"tabbed_editor":24}],22:[function(require,module,exports){
 (function (__filename){(function (){
 const STATE = require('STATE')
 const statedb = STATE(__filename)
@@ -7966,7 +8253,7 @@ function fallback_module () {
 }
 
 }).call(this)}).call(this,"/src/node_modules/quick_actions/quick_actions.js")
-},{"DOCS":6,"STATE":1,"net_helper":18}],22:[function(require,module,exports){
+},{"DOCS":7,"STATE":1,"net_helper":19}],23:[function(require,module,exports){
 (function (__filename){(function (){
 const STATE = require('STATE')
 const statedb = STATE(__filename)
@@ -8175,7 +8462,7 @@ function fallback_module () {
 }
 
 }).call(this)}).call(this,"/src/node_modules/steps_wizard/steps_wizard.js")
-},{"DOCS":6,"STATE":1,"net_helper":18}],23:[function(require,module,exports){
+},{"DOCS":7,"STATE":1,"net_helper":19}],24:[function(require,module,exports){
 (function (__filename){(function (){
 const STATE = require('STATE')
 const statedb = STATE(__filename)
@@ -8586,7 +8873,7 @@ function fallback_module () {
 }
 
 }).call(this)}).call(this,"/src/node_modules/tabbed_editor/tabbed_editor.js")
-},{"STATE":1,"net_helper":18}],24:[function(require,module,exports){
+},{"STATE":1,"net_helper":19}],25:[function(require,module,exports){
 (function (__filename){(function (){
 const STATE = require('STATE')
 const statedb = STATE(__filename)
@@ -9337,7 +9624,7 @@ function fallback_module () {
 }
 
 }).call(this)}).call(this,"/src/node_modules/tabs/tabs.js")
-},{"DOCS":6,"STATE":1,"net_helper":18}],25:[function(require,module,exports){
+},{"DOCS":7,"STATE":1,"net_helper":19}],26:[function(require,module,exports){
 (function (__filename){(function (){
 const STATE = require('STATE')
 const state_db = STATE(__filename)
@@ -9795,7 +10082,7 @@ function fallback_module () {
 }
 
 }).call(this)}).call(this,"/src/node_modules/tabsbar/tabsbar.js")
-},{"DOCS":6,"STATE":1,"net_helper":18,"tabs":24,"task_manager":26}],26:[function(require,module,exports){
+},{"DOCS":7,"STATE":1,"net_helper":19,"tabs":25,"task_manager":27}],27:[function(require,module,exports){
 (function (__filename){(function (){
 const STATE = require('STATE')
 const statedb = STATE(__filename)
@@ -9989,7 +10276,7 @@ function fallback_module () {
 }
 
 }).call(this)}).call(this,"/src/node_modules/task_manager/task_manager.js")
-},{"DOCS":6,"STATE":1,"net_helper":18}],27:[function(require,module,exports){
+},{"DOCS":7,"STATE":1,"net_helper":19}],28:[function(require,module,exports){
 (function (__filename){(function (){
 const STATE = require('STATE')
 const statedb = STATE(__filename)
@@ -10280,294 +10567,7 @@ function fallback_module () {
 }
 
 }).call(this)}).call(this,"/src/node_modules/taskbar/taskbar.js")
-},{"STATE":1,"action_bar":7,"action_executor":8,"net_helper":18,"tabsbar":25}],28:[function(require,module,exports){
-(function (__filename){(function (){
-const STATE = require('STATE')
-const statedb = STATE(__filename)
-const { get } = statedb(fallback_module)
-const net = require('net_helper')
-
-const program_container = require('program_container')
-const taskbar = require('taskbar')
-
-module.exports = theme_widget
-
-async function theme_widget (opts, invite) {
-  const { id, sdb } = await get(opts.sid)
-  const { drive } = sdb
-
-  const on = {
-    style: inject,
-    focused: handle_focused
-  }
-
-  // Inline focus tracking (merged from focus_tracker)
-  let last_focused = null
-  const { io, _ } = net(id)
-
-  const el = document.createElement('div')
-  const shadow = el.attachShadow({ mode: 'closed' })
-  shadow.innerHTML = `
-  <div class="theme-widget main">
-    <div class="program-container-slot"></div>
-    <div class="taskbar-slot"></div>
-  </div>
-  `
-  const sheet = new CSSStyleSheet()
-  shadow.adoptedStyleSheets = [sheet]
-  const program_container_slot = shadow.querySelector('.program-container-slot')
-  const taskbar_slot = shadow.querySelector('.taskbar-slot')
-
-  const subs = await sdb.watch(onbatch)
-
-  let program_container_el = null
-  let taskbar_el = null
-  const program_container_queue = []
-  io.on = {
-    up: io_up(),
-    program_container: io_program_container(),
-    taskbar: io_taskbar()
-  }
-  if (invite) io.accept(invite)
-
-  taskbar_el = await taskbar({ ...subs[1] }, io.invite('taskbar', { up: id }))
-  taskbar_el.classList.add('taskbar')
-  taskbar_slot.replaceWith(taskbar_el)
-
-  program_container_el = await program_container({ ...subs[0] }, io.invite('program_container', { up: id }))
-  program_container_queue.splice(0).forEach(send_program_container)
-  program_container_el.classList.add('program-container')
-  program_container_slot.replaceWith(program_container_el)
-
-  return el
-
-  async function onbatch (batch) {
-    for (const { type, paths } of batch) {
-      const data = await Promise.all(paths.map(load_path_raw))
-      const func = on[type] || fail
-      func({ data, type })
-    }
-
-    function load_path_raw (path) { return drive.get(path).then(read_drive_file_raw) }
-    function read_drive_file_raw (file) { return file.raw }
-  }
-
-  function inject ({ data }) { sheet.replaceSync(data[0]) }
-
-  // Inline focus tracker: reads persisted focused value to keep last_focused in sync
-  function handle_focused ({ data }) {
-    const focused = typeof data[0] === 'string' ? JSON.parse(data[0]) : data[0]
-    last_focused = focused.value
-  }
-
-  function fail ({ data, type }) { console.warn('invalid message', { cause: { data, type } }) }
-
-  function io_up () {
-    return function onmessage_from_root (msg) {
-      const action_handlers = {
-        update_actions_for_app: root_update_actions_for_app,
-        update_quick_actions_for_app: root_forward_taskbar,
-        update_steps_wizard_for_app: root_forward_taskbar,
-        tile_focus_changed: root_forward_taskbar,
-        show_collapsed_tab_group: root_forward_taskbar,
-        hide_collapsed_tab_group: root_forward_taskbar
-      }
-      const handler = action_handlers[msg.type] || fail
-      handler(msg)
-
-      function root_update_actions_for_app (msg) {
-        send_program_container(msg)
-      }
-
-      function root_forward_taskbar (msg) { _.taskbar(msg.type, msg.head ? { cause: msg.head } : {}, msg.data) }
-    }
-  }
-
-  // Inline focus tracker: handles ui_focus messages from children
-  function handle_ui_focus (msg) {
-    if (last_focused !== msg.data.type) {
-      _.up('focused_app_changed', {}, msg.data)
-    }
-    drive.put('focused/current.json', { value: msg.data.type })
-  }
-
-  // ---------
-  // PROTOCOLS
-  // ---------
-  function io_program_container () {
-    return function program_container_protocol (msg) {
-      const action_handlers = {
-        ui_focus: program_container_forward_ui_focus,
-        set_doc_display_handler: program_container_forward_up,
-        action_auto_completed: program_container_forward_up,
-        action_complete: program_container_forward_up
-      }
-      const handler = action_handlers[msg.type] || program_container_forward_taskbar
-      handler(msg)
-
-      function program_container_forward_ui_focus (msg) { handle_ui_focus(msg) }
-      function program_container_forward_up (msg) { _.up(msg.type, msg.head ? { cause: msg.head } : {}, msg.data) }
-      function program_container_forward_taskbar (msg) { _.taskbar(msg.type, msg.head ? { cause: msg.head } : {}, msg.data) }
-    }
-  }
-
-  function io_taskbar () {
-    return function taskbar_protocol (msg) {
-      const action_handlers = {
-        ui_focus: taskbar_forward_ui_focus,
-        docs_toggle: taskbar_docs_toggle,
-        set_docs_mode: taskbar_forward_up,
-        action_auto_completed: taskbar_forward_up,
-        action_complete: taskbar_forward_up,
-        link_tab_close_clicked: taskbar_forward_up,
-        link_tab_clicked: taskbar_forward_up,
-        tab_group_tile_clicked: taskbar_forward_up
-      }
-      const handler = action_handlers[msg.type] || taskbar_forward_program_container
-      handler(msg)
-
-      function taskbar_forward_ui_focus (msg) { handle_ui_focus(msg) }
-      function taskbar_forward_up (msg) { _.up(msg.type, msg.head ? { cause: msg.head } : {}, msg.data) }
-      function taskbar_forward_program_container (msg) { send_program_container(msg) }
-      function taskbar_docs_toggle (msg) { send_program_container(msg) }
-    }
-  }
-
-  // messages for program_container wait in the queue until it has accepted its invite
-  function send_program_container (msg) {
-    if (!_.program_container) return program_container_queue.push(msg)
-    _.program_container(msg.type, msg.head ? { cause: msg.head } : {}, msg.data)
-  }
-}
-
-function fallback_module () {
-  return {
-    api: fallback_instance,
-    _: {
-      program_container: {
-        $: ''
-      },
-      taskbar: {
-        $: ''
-      },
-      net_helper: {
-        $: ''
-      }
-    },
-    drive: {}
-  }
-
-  function fallback_instance () {
-    return {
-      _: {
-        program_container: {
-          0: '',
-          mapping: {
-            style: 'style',
-            icons: 'icons',
-            commands: 'commands',
-            scroll: 'scroll',
-            actions: 'actions',
-            hardcons: 'hardcons',
-            files: 'files',
-            highlight: 'highlight',
-            active_tab: 'active_tab',
-            entries: 'entries',
-            runtime: 'runtime',
-            mode: 'mode',
-            flags: 'flags',
-            keybinds: 'keybinds',
-            undo: 'undo',
-            focused: 'focused',
-            temp_actions: 'temp_actions',
-            temp_quick_actions: 'temp_quick_actions',
-            prefs: 'prefs',
-            variables: 'variables',
-            data: 'data',
-            docs: 'docs',
-            docs_style: 'docs_style'
-          }
-        },
-        taskbar: {
-          0: '',
-          mapping: {
-            style: 'style',
-            icons: 'icons',
-            actions: 'actions',
-            prefs: 'prefs',
-            variables: 'variables',
-            data: 'data',
-            hardcons: 'hardcons',
-            docs: 'docs'
-          }
-        },
-        net_helper: {
-          0: ''
-        }
-      },
-      drive: {
-        'style/': {
-          'theme.css': {
-            raw: `
-              .theme-widget {
-                display: flex;
-                flex-direction: column;
-                width: 100%;
-                height: 100%;
-                background: #131315;
-                min-height: 0;
-                min-width: 400px;
-              }
-              .program-container {
-                flex: 1 1 auto;
-                min-height: 0;
-                height: 100%;
-              }
-              .taskbar {
-                flex: 0 0 auto;
-                width: 100%;
-                z-index: 10;
-              }
-            `
-          }
-        },
-        'flags/': {},
-        'commands/': {},
-        'icons/': {},
-        'scroll/': {},
-        'actions/': {},
-        'hardcons/': {},
-        'files/': {},
-        'highlight/': {},
-        'active_tab/': {},
-        'entries/': {},
-        'runtime/': {},
-        'mode/': {},
-        'keybinds/': {},
-        'undo/': {},
-        'focused/': {
-          'current.json': {
-            raw: { value: 'default' }
-          }
-        },
-        'temp_actions/': {},
-        'temp_quick_actions/': {},
-        'prefs/': {},
-        'variables/': {},
-        'data/': {},
-        'docs_style/': {},
-        'docs/': {
-          'README.md': {
-            $ref: 'README.md'
-          }
-        }
-      }
-    }
-  }
-}
-
-}).call(this)}).call(this,"/src/node_modules/theme_widget/theme_widget.js")
-},{"STATE":1,"net_helper":18,"program_container":20,"taskbar":27}],29:[function(require,module,exports){
+},{"STATE":1,"action_bar":8,"action_executor":9,"net_helper":19,"tabsbar":26}],29:[function(require,module,exports){
 (function (__filename){(function (){
 const STATE = require('STATE')
 const statedb = STATE(__filename)
