@@ -1,8 +1,6 @@
 const STATE = require('STATE')
 const statedb = STATE(__filename)
-statedb.admin()
-const { id, sdb } = statedb(defaults)
-const { drive } = sdb
+const { get } = statedb(defaults)
 const net = require('net_helper')
 const DOCS = require('DOCS')
 const docs_admin = DOCS(__filename)().admin
@@ -10,7 +8,9 @@ const theme_widget = require('theme_widget')
 
 module.exports = app
 
-async function app () {
+async function app (opts) {
+  const { id, sdb } = await get(opts.sid)
+  const { drive } = sdb
   const on = {
     style: inject
   }
@@ -107,15 +107,27 @@ function defaults () {
     }
   }
   return {
+    api,
     _: {
       net_helper: { $: '' },
       DOCS: { $: '' },
-      theme_widget: {
-        $: '',
-        0: '',
-        mapping
-      }
+      theme_widget: { $: '' }
     },
-    drive
+    drive: {}
+  }
+
+  function api () {
+    return {
+      _: {
+        net_helper: { 0: '' },
+        DOCS: { 0: '' },
+        theme_widget: {
+          $: '',
+          0: '',
+          mapping
+        }
+      },
+      drive
+    }
   }
 }
