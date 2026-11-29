@@ -15,6 +15,7 @@ async function config () {
   meta.setAttribute('content', 'width=device-width,initial-scale=1.0')
   document.head.append(meta)
   document.head.insertAdjacentHTML('beforeend', loadFont)
+  document.body.style.margin = 0
   await document.fonts.ready
 }
 

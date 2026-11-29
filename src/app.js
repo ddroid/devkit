@@ -19,7 +19,6 @@ async function app (opts) {
   const shadow = el.attachShadow({ mode: 'closed' })
   const sheet = new CSSStyleSheet()
   shadow.adoptedStyleSheets = [sheet]
-  document.body.style.margin = 0
 
   const { io, _ } = net(id)
   io.on = {
