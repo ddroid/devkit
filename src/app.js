@@ -108,8 +108,8 @@ function defaults () {
   }
   return {
     _: {
-      net_helper: 0,
-      DOCS: 0,
+      net_helper: { $: '' },
+      DOCS: { $: '' },
       theme_widget: {
         $: '',
         0: '',
