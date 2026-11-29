@@ -45,7 +45,7 @@ Receives from `up`:
 
 ## Drive
 
-The host maps devkit's datasets in `defaults()` (see `src/app.js`): `style`, `commands`, `icons`, `scroll`, `actions`, `hardcons`, `files`, `highlight`, `active_tab`, `entries`, `runtime`, `mode`, `flags`, `keybinds`, `undo`, `focused`, `temp_actions`, `temp_quick_actions`, `prefs`, `variables`, `data`, `docs_style`, `docs`, plus `count/` on the host drive for `tabs`.
+The host maps devkit's datasets in `defaults()` (see `src/app.js`): `style`, `commands`, `icons`, `scroll`, `actions`, `hardcons`, `files`, `highlight`, `active_tab`, `entries`, `runtime`, `mode`, `flags`, `keybinds`, `undo`, `focused`, `temp_actions`, `temp_quick_actions`, `prefs`, `variables`, `data`, `docs_style`, `docs`, plus `count/` for the tab count that `task_manager` shows.
 
 ## Run locally
 
