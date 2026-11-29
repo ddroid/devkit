@@ -24,7 +24,7 @@
   "devDependencies": {
     "browserify": "^17.0.1",
     "budo": "^11.8.4",
-    "datashell": "github:ddroid/datashell#net-docs",
+    "datashell": "github:ddroid/datashell#41480193126cddc0bf4b61e919e0288dd0e611a0",
     "standardx": "^7.0.0",
     "vitest": "^1.2.0"
   },
