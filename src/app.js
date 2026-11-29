@@ -26,11 +26,18 @@ async function app () {
     theme_widget: io_theme_widget()
   }
 
-  const [sub] = await sdb.watch(onbatch)
-  const devkit_el = await theme_widget({ ...sub }, io.invite('theme_widget', { up: id }))
-  shadow.append(devkit_el)
+  const subs = await sdb.watch(onbatch)
+  const sub = find_sub('theme_widget')
+  if (sub) {
+    const devkit_el = await theme_widget({ ...sub }, io.invite('theme_widget', { up: id }))
+    shadow.append(devkit_el)
+  } else {
+    console.error('app: no sub found for "theme_widget", devkit will not render')
+  }
 
   return el
+
+  function find_sub (name) { return subs.find(sub => sub.type && sub.type.endsWith(`>${name}`)) }
 
   async function onbatch (batch) {
     for (const { type, paths } of batch) {
