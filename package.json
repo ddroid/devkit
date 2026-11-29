@@ -1,8 +1,8 @@
 {
   "name": "devkit",
   "version": "1.0.0",
-  "description": "Datashell devkit UI (theme_widget and its internal modules)",
-  "main": "src/node_modules/theme_widget/theme_widget.js",
+  "description": "Developer tools for datashell pages",
+  "main": "src/devkit.js",
   "scripts": {
     "start": "budo web/page.js:bundle.js --dir . --live --open -- -i STATE",
     "build": "browserify web/page.js -i STATE -o bundle.js",

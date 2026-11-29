@@ -6,9 +6,9 @@ const net = require('net_helper')
 const program_container = require('program_container')
 const taskbar = require('taskbar')
 
-module.exports = theme_widget
+module.exports = devkit
 
-async function theme_widget (opts, invite) {
+async function devkit (opts, invite) {
   const { id, sdb } = await get(opts.sid)
   const { drive } = sdb
 
@@ -274,7 +274,7 @@ function fallback_module () {
         'docs_style/': {},
         'docs/': {
           'README.md': {
-            $ref: 'README.md'
+            $ref: '../README.md'
           }
         }
       }

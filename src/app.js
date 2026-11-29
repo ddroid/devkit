@@ -4,7 +4,7 @@ const { get } = statedb(defaults)
 const net = require('net_helper')
 const DOCS = require('DOCS')
 const docs_admin = DOCS(__filename)().admin
-const theme_widget = require('theme_widget')
+const devkit = require('./devkit')
 
 module.exports = app
 
@@ -22,16 +22,16 @@ async function app (opts) {
 
   const { io, _ } = net(id)
   io.on = {
-    theme_widget: io_theme_widget()
+    devkit: io_devkit()
   }
 
   const subs = await sdb.watch(onbatch)
-  const sub = find_sub('theme_widget')
+  const sub = find_sub('./devkit')
   if (sub) {
-    const devkit_el = await theme_widget({ ...sub }, io.invite('theme_widget', { up: id }))
+    const devkit_el = await devkit({ ...sub }, io.invite('devkit', { up: id }))
     shadow.append(devkit_el)
   } else {
-    console.error('app: no sub found for "theme_widget", devkit will not render')
+    console.error('app: no sub found for "./devkit", devkit will not render')
   }
 
   return el
@@ -57,7 +57,7 @@ async function app (opts) {
     console.warn('app: invalid batch', { cause: { data, type } })
   }
 
-  function io_theme_widget () {
+  function io_devkit () {
     return function onmessage_from_devkit (msg) {
       const action_handlers = {
         set_docs_mode: handle_set_docs_mode,
@@ -73,11 +73,11 @@ async function app (opts) {
     function handle_focused_app_changed (msg) {
       const actions = get_actions(msg.data.sid)
       const refs = msg.head ? { cause: msg.head } : {}
-      _.theme_widget('update_actions_for_app', refs, actions)
-      _.theme_widget('update_quick_actions_for_app', refs, actions)
-      _.theme_widget('update_steps_wizard_for_app', refs, actions)
+      _.devkit('update_actions_for_app', refs, actions)
+      _.devkit('update_quick_actions_for_app', refs, actions)
+      _.devkit('update_steps_wizard_for_app', refs, actions)
     }
-    function handle_unknown (msg) { console.warn('app: unhandled message from theme_widget', msg) }
+    function handle_unknown (msg) { console.warn('app: unhandled message from devkit', msg) }
   }
 
   function get_actions (sid) {
@@ -110,7 +110,7 @@ function defaults () {
     _: {
       net_helper: { $: '' },
       DOCS: { $: '' },
-      theme_widget: { $: '' }
+      './devkit': { $: '' }
     },
     drive: {}
   }
@@ -120,7 +120,7 @@ function defaults () {
       _: {
         net_helper: { 0: '' },
         DOCS: { 0: '' },
-        theme_widget: {
+        './devkit': {
           $: '',
           0: '',
           mapping
