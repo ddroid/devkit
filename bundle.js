@@ -332,7 +332,7 @@ async function action_bar (opts, invite) {
     name: 'Toggle Console History',
     info: 'Open or close the console history.',
     icon: 'console',
-    status: { hidden: true },
+    status: {},
     steps: [],
     run: toggle_console_history
   }
@@ -1423,6 +1423,7 @@ async function console_history (opts, invite) {
   let search_term = ''
   let dricons = []
   let docs_actions = []
+  let visible_commands = []
   let show_default_entries = true
   const docs = DOCS(__filename)(opts.sid)
   const { io, _ } = net(id)
@@ -1431,10 +1432,20 @@ async function console_history (opts, invite) {
   const actions_file = await drive.get('actions/commands.json')
   if (actions_file.raw) {
     docs_actions = typeof actions_file.raw === 'string' ? JSON.parse(actions_file.raw) : actions_file.raw
-    docs.register_actions(docs_actions)
   } else {
     console.error('actions.json not found')
   }
+  const select_action = {
+    name: 'Select History Entry',
+    info: 'Select the chosen entry in command history.',
+    icon: 'history',
+    status: {},
+    steps: [
+      { name: 'Choose Entry', type: 'mandatory', is_completed: false, component: 'form_input', status: 'default', data: '' }
+    ],
+    run: select_command
+  }
+  docs.register_actions(docs_actions.concat(select_action))
 
   await sdb.watch(onbatch)
   io.on = {
@@ -1492,7 +1503,7 @@ async function console_history (opts, invite) {
     drive.put('flags/show_default_entries.json', { value: !show_default_entries })
   }
 
-  function create_command_item (command_data, action) {
+  function create_command_item (command_data, index) {
     const command_el = document.createElement('div')
     command_el.className = 'command-item'
 
@@ -1520,8 +1531,8 @@ async function console_history (opts, invite) {
       ${right_html ? `<div class="command-actions">${right_html}</div>` : ''}
     </div>`
 
-    on_command_click.info = action.info
-    on_command_click.opts = { state: { action: action.name } }
+    on_command_click.info = 'Select ' + command_data.name_path + ' in command history.'
+    on_command_click.opts = { state: { index } }
     command_el.onclick = docs.wrap_isolated(on_command_click)
 
     const restore_el = command_el.querySelector('.restore-action')
@@ -1539,7 +1550,7 @@ async function console_history (opts, invite) {
       resolve_closed_tab(command_data, 'Deleted', false)
     }
 
-    function on_command_click (event, $) { $($.state.action) }
+    function on_command_click (event, $) { $('Select History Entry', $.state.index) }
 
     return command_el
   }
@@ -1548,8 +1559,7 @@ async function console_history (opts, invite) {
     const base = show_default_entries ? live_commands.concat(default_commands) : live_commands.slice()
     const term = search_term.trim().toLowerCase()
     const visible = term ? base.filter(matches_search) : base
-    const actions = visible.map(create_command_action)
-    docs.register_actions(docs_actions.concat(actions))
+    visible_commands = visible
     visible.forEach(append_command_item)
 
     function matches_search (command) {
@@ -1560,26 +1570,19 @@ async function console_history (opts, invite) {
       return haystack.includes(term)
     }
 
-    function create_command_action (command, index) {
-      const name = 'Select History Entry ' + (index + 1)
-      return create_action(name, 'Select ' + command.name_path + ' in command history.', select_command)
-
-      function select_command () {
-        const command_el = commands_list.children[index]
-        const previous = commands_list.querySelector('.command-item.selected')
-        if (previous) previous.classList.remove('selected')
-        command_el.classList.add('selected')
-        _.up('ui_focus', {}, { type: 'command_history', sid: opts.sid })
-        _.up('command_clicked', {}, command)
-      }
-    }
-
     function append_command_item (command, index) {
-      commands_list.appendChild(create_command_item(command, actions[index]))
+      commands_list.appendChild(create_command_item(command, index))
     }
   }
-  function create_action (name, info, run) {
-    return { name, info, icon: 'history', status: { hidden: true }, steps: [], run }
+  function select_command (index) {
+    const command = visible_commands[index]
+    const command_el = commands_list.children[index]
+    if (!command || !command_el) return console.error('console_history: unknown entry', index)
+    const previous = commands_list.querySelector('.command-item.selected')
+    if (previous) previous.classList.remove('selected')
+    command_el.classList.add('selected')
+    _.up('ui_focus', {}, { type: 'command_history', sid: opts.sid })
+    _.up('command_clicked', {}, command)
   }
 
   async function onbatch (batch) {
@@ -4258,7 +4261,7 @@ async function quick_actions (opts, invite) {
   }
 
   function create_action (name, info, run) {
-    return { name, info, icon: 'action', status: { hidden: true }, steps: [], run }
+    return { name, info, icon: 'action', status: {}, steps: [], run }
   }
 
   function register_actions () {
@@ -4642,7 +4645,7 @@ async function steps_wizard (opts, invite) {
     name: 'Select Step',
     info: 'Open the selected action step.',
     icon: 'step',
-    status: { hidden: true },
+    status: {},
     steps: [],
     run: select_step
   }
@@ -5255,7 +5258,6 @@ async function component (opts, invite) {
   let current_collapse_data = null
   let tab_group_expanded = false
   let tile_is_focused = false
-  let docs_action_id = 0
   const default_tabs = {}
   const link_tabs = {}
   const variable_tabs = {}
@@ -5269,7 +5271,17 @@ async function component (opts, invite) {
   const docs_actions = actions_file.raw
     ? (typeof actions_file.raw === 'string' ? JSON.parse(actions_file.raw) : actions_file.raw)
     : []
-  docs.register_actions(docs_actions)
+  const jump_action = {
+    name: 'Jump to Tab',
+    info: 'Open the chosen tab.',
+    icon: 'tab',
+    status: {},
+    steps: [
+      { name: 'Choose Tab', type: 'mandatory', is_completed: false, component: 'form_input', status: 'default', data: '' }
+    ],
+    run: on_tab_name_click
+  }
+  docs.register_actions(docs_actions.map(bind_action).concat(jump_action))
 
   await sdb.watch(onbatch)
   io.on = {
@@ -5717,48 +5729,43 @@ async function component (opts, invite) {
 
     name_el.draggable = false
 
-    const action_id = ++docs_action_id
-    const open_action = create_action('Open Tab ' + action_id, 'Open the ' + name + ' tab.', 'tab', on_tab_name_click)
-    const close_action = create_action('Close Tab ' + action_id, 'Close the ' + name + ' tab.', 'close', on_tab_close_click)
-    on_name_click.info = open_action.info
-    on_name_click.opts = { state: { action: open_action.name } }
-    on_close_click.info = close_action.info
-    on_close_click.opts = { state: { action: close_action.name } }
+    on_name_click.info = 'Open the ' + name + ' tab.'
+    on_name_click.opts = { state: { id } }
+    on_close_click.info = 'Close the ' + name + ' tab.'
+    on_close_click.opts = { state: { id } }
     name_el.onclick = docs.wrap_isolated(on_name_click)
     close_btn.onclick = docs.wrap_isolated(on_close_click)
-    variable_tabs[id] = { el, name, actions: [open_action, close_action] }
-    register_actions()
+    variable_tabs[id] = { el, name }
 
-    function on_name_click (event, $) { $($.state.action) }
+    function on_name_click (event, $) { $('Jump to Tab', $.state.id) }
     function on_close_click (event, $) {
       event.stopPropagation()
-      $($.state.action)
-    }
-    function on_tab_name_click () {
-      const data = { type: 'tab', sid: opts.sid }
-      _.up('ui_focus', {}, data)
-      _.up('tab_name_clicked', {}, { id, name })
-    }
-    function on_tab_close_click () {
-      el.remove()
-      delete variable_tabs[id]
-      register_actions()
-      const data = { type: 'tab', sid: opts.sid }
-      _.up('ui_focus', {}, data)
-      _.up('tab_close_clicked', {}, { id, name })
-      sync_tab_count()
+      $('Close Tab', $.state.id)
     }
     entries.appendChild(el)
     sync_separators()
   }
 
-  function create_action (name, info, icon, run) {
-    return { name, info, icon, status: { hidden: true }, steps: [], run }
+  function on_tab_name_click (id) {
+    if (!variable_tabs[id]) return console.error('tabs: unknown tab', id)
+    const { name } = variable_tabs[id]
+    const data = { type: 'tab', sid: opts.sid }
+    _.up('ui_focus', {}, data)
+    _.up('tab_name_clicked', {}, { id, name })
+  }
+  function on_tab_close_click (id) {
+    if (!variable_tabs[id]) return console.error('tabs: unknown tab', id)
+    const { el, name } = variable_tabs[id]
+    el.remove()
+    delete variable_tabs[id]
+    const data = { type: 'tab', sid: opts.sid }
+    _.up('ui_focus', {}, data)
+    _.up('tab_close_clicked', {}, { id, name })
+    sync_tab_count()
   }
 
-  function register_actions () {
-    const tab_actions = Object.values(variable_tabs).flatMap(tab => tab.actions)
-    docs.register_actions(docs_actions.concat(tab_actions))
+  function bind_action (action) {
+    return action.name === 'Close Tab' ? { ...action, run: on_tab_close_click } : action
   }
 
   function create_separator () {
@@ -6013,7 +6020,7 @@ async function tabsbar (opts, invite) {
     name: 'Focus Wizard Hat',
     info: 'Focus the wizard hat.',
     icon: 'hat',
-    status: { hidden: true },
+    status: {},
     steps: [],
     run: focus_wizard_hat
   }
@@ -6459,7 +6466,7 @@ async function task_manager (opts, invite) {
     name: 'Focus Task Manager',
     info: 'Focus the task manager.',
     icon: 'tasks',
-    status: { hidden: true },
+    status: {},
     steps: [],
     run: focus_task_manager
   }
