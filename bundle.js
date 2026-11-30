@@ -285,59 +285,7 @@ function fallback_module () {
 }
 
 }).call(this)}).call(this,"/lib/devkit.js")
-},{"STATE":23,"net":23,"program_container":15,"taskbar":22}],2:[function(require,module,exports){
-(function (global){(function (){
-module.exports = function DEBUG (filename) {
-  return function (sid) { return create_context(filename, sid) }
-}
-
-const DEFAULT_FLAGS = {
-  show_default_entries: true
-}
-
-const scope = typeof window !== 'undefined' ? window : global
-
-if (!scope.__DEBUG_GLOBAL_STATE__) {
-  scope.__DEBUG_GLOBAL_STATE__ = {
-    flags: { ...DEFAULT_FLAGS },
-    listeners: []
-  }
-}
-
-const state = scope.__DEBUG_GLOBAL_STATE__
-
-function set_flag (name, value) {
-  if (state.flags[name] === value) return
-  state.flags[name] = value
-  state.listeners.forEach(notify)
-
-  function notify (listener) { listener(name, value) }
-}
-
-function get_flag (name) { return state.flags[name] }
-
-function get_flags () { return { ...state.flags } }
-
-function on_change (listener) {
-  state.listeners.push(listener)
-  return unsubscribe
-
-  function unsubscribe () { state.listeners = state.listeners.filter(keep) }
-  function keep (l) { return l !== listener }
-}
-
-function create_context (filename, sid) {
-  return {
-    get_flag,
-    get_flags,
-    set_flag,
-    on_change,
-    meta: { component: filename, sid }
-  }
-}
-
-}).call(this)}).call(this,typeof global !== "undefined" ? global : typeof self !== "undefined" ? self : typeof window !== "undefined" ? window : {})
-},{}],3:[function(require,module,exports){
+},{"STATE":22,"net":22,"program_container":14,"taskbar":21}],2:[function(require,module,exports){
 (function (__filename){(function (){
 const STATE = require('STATE')
 const statedb = STATE(__filename)
@@ -638,7 +586,7 @@ function fallback_module () {
 }
 
 }).call(this)}).call(this,"/lib/node_modules/action_bar/action_bar.js")
-},{"DOCS":23,"STATE":23,"net":23,"quick_actions":16}],4:[function(require,module,exports){
+},{"DOCS":22,"STATE":22,"net":22,"quick_actions":15}],3:[function(require,module,exports){
 (function (__filename){(function (){
 const STATE = require('STATE')
 const statedb = STATE(__filename)
@@ -1078,7 +1026,7 @@ function fallback_module () {
 }
 
 }).call(this)}).call(this,"/lib/node_modules/action_executor/action_executor.js")
-},{"STATE":23,"net":23,"program":14,"steps_wizard":17}],5:[function(require,module,exports){
+},{"STATE":22,"net":22,"program":13,"steps_wizard":16}],4:[function(require,module,exports){
 (function (__filename){(function (){
 const STATE = require('STATE')
 const statedb = STATE(__filename)
@@ -1425,13 +1373,12 @@ function fallback_module () {
 }
 
 }).call(this)}).call(this,"/lib/node_modules/actions/actions.js")
-},{"DOCS":23,"STATE":23,"net":23}],6:[function(require,module,exports){
+},{"DOCS":22,"STATE":22,"net":22}],5:[function(require,module,exports){
 (function (__filename){(function (){
 const STATE = require('STATE')
 const statedb = STATE(__filename)
 const { get } = statedb(fallback_module)
 const DOCS = require('DOCS')
-const DEBUG = require('DEBUG')
 const net = require('net')
 
 module.exports = console_history
@@ -1443,7 +1390,8 @@ async function console_history (opts, invite) {
   const on = {
     style: inject,
     commands: oncommands,
-    icons: iconject
+    icons: iconject,
+    flags: onflags
   }
 
   const el = document.createElement('div')
@@ -1475,10 +1423,9 @@ async function console_history (opts, invite) {
   let search_term = ''
   let dricons = []
   let docs_actions = []
+  let show_default_entries = true
   const docs = DOCS(__filename)(opts.sid)
-  const debug = DEBUG(__filename)(opts.sid)
   const { io, _ } = net(id)
-  debug.on_change(on_debug_change)
 
   // Register actions with DOCS system
   const actions_file = await drive.get('actions/commands.json')
@@ -1542,10 +1489,8 @@ async function console_history (opts, invite) {
   }
 
   function on_toggle_default_entries () {
-    debug.set_flag('show_default_entries', !debug.get_flag('show_default_entries'))
+    drive.put('flags/show_default_entries.json', { value: !show_default_entries })
   }
-
-  function on_debug_change () { render_commands() }
 
   function create_command_item (command_data, action) {
     const command_el = document.createElement('div')
@@ -1600,8 +1545,7 @@ async function console_history (opts, invite) {
   }
   function render_commands () {
     commands_list.replaceChildren()
-    const show_defaults = debug.get_flag('show_default_entries')
-    const base = show_defaults ? live_commands.concat(default_commands) : live_commands.slice()
+    const base = show_default_entries ? live_commands.concat(default_commands) : live_commands.slice()
     const term = search_term.trim().toLowerCase()
     const visible = term ? base.filter(matches_search) : base
     const actions = visible.map(create_command_action)
@@ -1669,6 +1613,11 @@ async function console_history (opts, invite) {
     }
   }
 
+  function onflags (data) {
+    const flag = typeof data[0] === 'string' ? JSON.parse(data[0]) : data[0]
+    show_default_entries = flag.value
+  }
+
   function iconject (data) {
     dricons = {
       file: data[0] || '',
@@ -1686,9 +1635,6 @@ function fallback_module () {
       DOCS: {
         $: ''
       },
-      DEBUG: {
-        $: ''
-      },
       net: {
         $: ''
       }
@@ -1699,9 +1645,6 @@ function fallback_module () {
     return {
       _: {
         DOCS: {
-          0: ''
-        },
-        DEBUG: {
           0: ''
         },
         net: {
@@ -1755,6 +1698,11 @@ function fallback_module () {
                 ]
               }
             ])
+          }
+        },
+        'flags/': {
+          'show_default_entries.json': {
+            raw: { value: true }
           }
         },
         'icons/': {
@@ -2064,7 +2012,7 @@ function fallback_module () {
 }
 
 }).call(this)}).call(this,"/lib/node_modules/console_history/console_history.js")
-},{"DEBUG":2,"DOCS":23,"STATE":23,"net":23}],7:[function(require,module,exports){
+},{"DOCS":22,"STATE":22,"net":22}],6:[function(require,module,exports){
 (function (__filename){(function (){
 const STATE = require('STATE')
 const statedb = STATE(__filename)
@@ -2213,7 +2161,7 @@ function fallback_module () {
 }
 
 }).call(this)}).call(this,"/lib/node_modules/docs_window/docs_window.js")
-},{"STATE":23,"net":23}],8:[function(require,module,exports){
+},{"STATE":22,"net":22}],7:[function(require,module,exports){
 (function (__filename){(function (){
 const STATE = require('STATE')
 const statedb = STATE(__filename)
@@ -2416,7 +2364,7 @@ function fallback_module () {
 }
 
 }).call(this)}).call(this,"/lib/node_modules/form_click_rate_test/form_click_rate_test.js")
-},{"DOCS":23,"STATE":23,"net":23}],9:[function(require,module,exports){
+},{"DOCS":22,"STATE":22,"net":22}],8:[function(require,module,exports){
 (function (__filename){(function (){
 const STATE = require('STATE')
 const statedb = STATE(__filename)
@@ -2622,7 +2570,7 @@ function fallback_module () {
 }
 
 }).call(this)}).call(this,"/lib/node_modules/form_input/form_input.js")
-},{"STATE":23,"net":23}],10:[function(require,module,exports){
+},{"STATE":22,"net":22}],9:[function(require,module,exports){
 (function (__filename){(function (){
 const STATE = require('STATE')
 const statedb = STATE(__filename)
@@ -2795,7 +2743,7 @@ function fallback_module () {
 }
 
 }).call(this)}).call(this,"/lib/node_modules/form_tile_split_choice/form_tile_split_choice.js")
-},{"STATE":23,"net":23}],11:[function(require,module,exports){
+},{"STATE":22,"net":22}],10:[function(require,module,exports){
 (function (__filename){(function (){
 const STATE = require('STATE')
 const statedb = STATE(__filename)
@@ -3076,7 +3024,7 @@ function fallback_module () {
 }
 
 }).call(this)}).call(this,"/lib/node_modules/graph_viewer/graph_viewer.js")
-},{"./graphdb":12,"STATE":23,"graph-explorer":24,"net":23}],12:[function(require,module,exports){
+},{"./graphdb":11,"STATE":22,"graph-explorer":23,"net":22}],11:[function(require,module,exports){
 module.exports = graphdb
 
 function graphdb (entries) {
@@ -3105,7 +3053,7 @@ function graphdb (entries) {
   function raw () { return entries }
 }
 
-},{}],13:[function(require,module,exports){
+},{}],12:[function(require,module,exports){
 (function (__filename){(function (){
 const STATE = require('STATE')
 const statedb = STATE(__filename)
@@ -3320,7 +3268,7 @@ function fallback_module () {
 }
 
 }).call(this)}).call(this,"/lib/node_modules/input_test/input_test.js")
-},{"STATE":23,"net":23}],14:[function(require,module,exports){
+},{"STATE":22,"net":22}],13:[function(require,module,exports){
 (function (__filename){(function (){
 const STATE = require('STATE')
 const statedb = STATE(__filename)
@@ -3440,7 +3388,7 @@ function fallback_module () {
 }
 
 }).call(this)}).call(this,"/lib/node_modules/program/program.js")
-},{"STATE":23,"form_click_rate_test":8,"form_input":9,"form_tile_split_choice":10,"input_test":13,"net":23}],15:[function(require,module,exports){
+},{"STATE":22,"form_click_rate_test":7,"form_input":8,"form_tile_split_choice":9,"input_test":12,"net":22}],14:[function(require,module,exports){
 (function (__filename){(function (){
 const STATE = require('STATE')
 const statedb = STATE(__filename)
@@ -3793,6 +3741,7 @@ function fallback_module () {
             style: 'style',
             commands: 'commands',
             icons: 'icons',
+            flags: 'flags',
             scroll: 'scroll',
             docs: 'docs',
             actions: 'actions'
@@ -3949,7 +3898,7 @@ function fallback_module () {
 }
 
 }).call(this)}).call(this,"/lib/node_modules/program_container/program_container.js")
-},{"STATE":23,"actions":5,"console_history":6,"docs_window":7,"graph_viewer":11,"net":23,"tabbed_editor":18}],16:[function(require,module,exports){
+},{"STATE":22,"actions":4,"console_history":5,"docs_window":6,"graph_viewer":10,"net":22,"tabbed_editor":17}],15:[function(require,module,exports){
 (function (__filename){(function (){
 const STATE = require('STATE')
 const statedb = STATE(__filename)
@@ -4648,7 +4597,7 @@ function fallback_module () {
 }
 
 }).call(this)}).call(this,"/lib/node_modules/quick_actions/quick_actions.js")
-},{"DOCS":23,"STATE":23,"net":23}],17:[function(require,module,exports){
+},{"DOCS":22,"STATE":22,"net":22}],16:[function(require,module,exports){
 (function (__filename){(function (){
 const STATE = require('STATE')
 const statedb = STATE(__filename)
@@ -4857,7 +4806,7 @@ function fallback_module () {
 }
 
 }).call(this)}).call(this,"/lib/node_modules/steps_wizard/steps_wizard.js")
-},{"DOCS":23,"STATE":23,"net":23}],18:[function(require,module,exports){
+},{"DOCS":22,"STATE":22,"net":22}],17:[function(require,module,exports){
 (function (__filename){(function (){
 const STATE = require('STATE')
 const statedb = STATE(__filename)
@@ -5268,7 +5217,7 @@ function fallback_module () {
 }
 
 }).call(this)}).call(this,"/lib/node_modules/tabbed_editor/tabbed_editor.js")
-},{"STATE":23,"net":23}],19:[function(require,module,exports){
+},{"STATE":22,"net":22}],18:[function(require,module,exports){
 (function (__filename){(function (){
 const STATE = require('STATE')
 const statedb = STATE(__filename)
@@ -6019,7 +5968,7 @@ function fallback_module () {
 }
 
 }).call(this)}).call(this,"/lib/node_modules/tabs/tabs.js")
-},{"DOCS":23,"STATE":23,"net":23}],20:[function(require,module,exports){
+},{"DOCS":22,"STATE":22,"net":22}],19:[function(require,module,exports){
 (function (__filename){(function (){
 const STATE = require('STATE')
 const state_db = STATE(__filename)
@@ -6477,7 +6426,7 @@ function fallback_module () {
 }
 
 }).call(this)}).call(this,"/lib/node_modules/tabsbar/tabsbar.js")
-},{"DOCS":23,"STATE":23,"net":23,"tabs":19,"task_manager":21}],21:[function(require,module,exports){
+},{"DOCS":22,"STATE":22,"net":22,"tabs":18,"task_manager":20}],20:[function(require,module,exports){
 (function (__filename){(function (){
 const STATE = require('STATE')
 const statedb = STATE(__filename)
@@ -6541,7 +6490,7 @@ async function task_manager (opts, invite) {
 
   function io_up () {
     return function onmessage (msg) {
-      const handler = on_message[msg.type] || onmessage_fail
+      const handler = on_message[msg.type] || fail
       handler(msg)
     }
   }
@@ -6671,7 +6620,7 @@ function fallback_module () {
 }
 
 }).call(this)}).call(this,"/lib/node_modules/task_manager/task_manager.js")
-},{"DOCS":23,"STATE":23,"net":23}],22:[function(require,module,exports){
+},{"DOCS":22,"STATE":22,"net":22}],21:[function(require,module,exports){
 (function (__filename){(function (){
 const STATE = require('STATE')
 const statedb = STATE(__filename)
@@ -6962,9 +6911,9 @@ function fallback_module () {
 }
 
 }).call(this)}).call(this,"/lib/node_modules/taskbar/taskbar.js")
-},{"STATE":23,"action_bar":3,"action_executor":4,"net":23,"tabsbar":20}],23:[function(require,module,exports){
+},{"STATE":22,"action_bar":2,"action_executor":3,"net":22,"tabsbar":19}],22:[function(require,module,exports){
 
-},{}],24:[function(require,module,exports){
+},{}],23:[function(require,module,exports){
 (function (__filename){(function (){
 const STATE = require('STATE')
 const statedb = STATE(__filename)
@@ -10099,7 +10048,7 @@ function fallback_module () {
 }
 
 }).call(this)}).call(this,"/node_modules/graph-explorer/lib/graph_explorer.js")
-},{"./net_helper":25,"STATE":23}],25:[function(require,module,exports){
+},{"./net_helper":24,"STATE":22}],24:[function(require,module,exports){
 (function (__filename){(function (){
 module.exports = net
 
@@ -10156,7 +10105,7 @@ function net(id) {
 }
 
 }).call(this)}).call(this,"/node_modules/graph-explorer/lib/net_helper/net_helper.js")
-},{}],26:[function(require,module,exports){
+},{}],25:[function(require,module,exports){
 (function (__filename){(function (){
 const STATE = require('STATE')
 const statedb = STATE(__filename)
@@ -10270,4 +10219,4 @@ function defaults () {
 }
 
 }).call(this)}).call(this,"/web/page.js")
-},{"..":1,"DOCS":23,"STATE":23,"net":23}]},{},[26]);
+},{"..":1,"DOCS":22,"STATE":22,"net":22}]},{},[25]);
