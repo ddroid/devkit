@@ -1,6 +1,6 @@
 const STATE = require('STATE')
 const statedb = STATE(__filename)
-statedb.admin()
+const admin = statedb.admin()
 const { id, sdb } = statedb(defaults)
 const { drive } = sdb
 const net = require('net')
@@ -39,6 +39,11 @@ async function boot () {
   const shadow = document.body.attachShadow({ mode: 'closed' })
   shadow.adoptedStyleSheets = [sheet]
   shadow.append(await devkit({ ...sub }, io.invite('devkit', { up: id })))
+  send_state_entries()
+  admin.on(send_state_entries)
+
+  // the whole tree (devkit > program_container > graph_viewer) has accepted its invites once devkit resolves
+  function send_state_entries () { _.devkit('state_entries', {}, { root: id, entries: sdb.admin.get_all() }) }
 
   async function onbatch (batch) {
     for (const { type, paths } of batch) {
