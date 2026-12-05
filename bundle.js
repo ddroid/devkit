@@ -40,20 +40,21 @@ async function devkit (opts, invite) {
 
   let program_container_el = null
   let taskbar_el = null
-  const program_container_queue = []
   io.on = {
     up: io_up(),
     program_container: io_program_container(),
     taskbar: io_taskbar()
   }
+  // invites before io.accept: net holds what is sent to a child until the child accepts
+  const taskbar_invite = io.invite('taskbar', { up: id })
+  const program_container_invite = io.invite('program_container', { up: id })
   if (invite) io.accept(invite)
 
-  taskbar_el = await taskbar({ ...subs[1] }, io.invite('taskbar', { up: id }))
+  taskbar_el = await taskbar({ ...subs[1] }, taskbar_invite)
   taskbar_el.classList.add('taskbar')
   taskbar_slot.replaceWith(taskbar_el)
 
-  program_container_el = await program_container({ ...subs[0] }, io.invite('program_container', { up: id }))
-  program_container_queue.splice(0).forEach(send_program_container)
+  program_container_el = await program_container({ ...subs[0] }, program_container_invite)
   program_container_el.classList.add('program-container')
   program_container_slot.replaceWith(program_container_el)
 
@@ -151,9 +152,7 @@ async function devkit (opts, invite) {
     }
   }
 
-  // messages for program_container wait in the queue until it has accepted its invite
   function send_program_container (msg) {
-    if (!_.program_container) return program_container_queue.push(msg)
     _.program_container(msg.type, msg.head ? { cause: msg.head } : {}, msg.data)
   }
 }
@@ -341,18 +340,6 @@ async function action_bar (opts, invite) {
 
   let selected_action = null
 
-  io.on = {
-    up: io_up(),
-    quick_actions: io_quick_actions()
-  }
-  if (invite) io.accept(invite)
-
-  history_icon.innerHTML = console_icon
-  on_history_click.info = history_action.info
-  history_icon.onclick = docs.wrap_isolated(on_history_click)
-  const element = await quick_actions({ ...subs[0] }, io.invite('quick_actions', { up: id }))
-  quick_placeholder.replaceWith(element)
-
   const parent_handler = {
     load_actions,
     selected_action: parent_selected_action,
@@ -364,6 +351,19 @@ async function action_bar (opts, invite) {
     action_submitted: parent__action_submitted,
     clean_up: parent__clean_up
   }
+  io.on = {
+    up: io_up(),
+    quick_actions: io_quick_actions()
+  }
+  // invites before io.accept: net holds what is sent to a child until the child accepts
+  const quick_actions_invite = io.invite('quick_actions', { up: id })
+  if (invite) io.accept(invite)
+
+  history_icon.innerHTML = console_icon
+  on_history_click.info = history_action.info
+  history_icon.onclick = docs.wrap_isolated(on_history_click)
+  const element = await quick_actions({ ...subs[0] }, quick_actions_invite)
+  quick_placeholder.replaceWith(element)
 
   return el
 
@@ -637,40 +637,6 @@ async function action_executor (opts, invite) {
   let all_data = null
   let selected_action = null
 
-  io.on = {
-    up: io_up(),
-    program: io_program(),
-    steps_wizard: io_steps_wizard()
-  }
-
-  // dynamic form input component SIDs
-  for (const [component_name] of Object.entries(component_modules)) {
-    // const final_index = index + 2
-    io.on[component_name] = io_form_input(component_name)
-  }
-  if (invite) io.accept(invite)
-
-  const program_el = await program({ ...subs[0] }, io.invite('program', { up: id }))
-  program_el.classList.add('program-bar', 'hide')
-  program_placeholder.replaceWith(program_el)
-
-  const steps_wizard_el = await steps_wizard({ ...subs[1] }, io.invite('steps_wizard', { up: id }))
-  steps_wizard_el.classList.add('steps-wizard-bar', 'hide')
-  steps_wizard_placeholder.replaceWith(steps_wizard_el)
-
-  const form_input_elements = {}
-
-  for (const [index, [component_name, component_fn]] of Object.entries(component_modules).entries()) {
-    const final_index = index + 2
-    const sub_entry = subs[final_index] || { sid: opts.sid }
-    const element = await component_fn({ ...sub_entry }, io.invite(component_name, { up: id }))
-    element.classList.add('form-inputs', 'hide')
-    form_input_elements[component_name] = element
-    form_input_placeholder.parentNode.insertBefore(element, form_input_placeholder)
-  }
-
-  form_input_placeholder.remove()
-
   const parent_handler = {
     update_steps_wizard_for_app,
     load_actions,
@@ -682,6 +648,44 @@ async function action_executor (opts, invite) {
     selected_action: parent_selected_action,
     clean_up
   }
+  io.on = {
+    up: io_up(),
+    program: io_program(),
+    steps_wizard: io_steps_wizard()
+  }
+
+  // dynamic form input component SIDs
+  for (const [component_name] of Object.entries(component_modules)) {
+    // const final_index = index + 2
+    io.on[component_name] = io_form_input(component_name)
+  }
+  // invites before io.accept: net holds what is sent to a child until the child accepts
+  const program_invite = io.invite('program', { up: id })
+  const steps_wizard_invite = io.invite('steps_wizard', { up: id })
+  const form_input_invites = {}
+  for (const [component_name] of Object.entries(component_modules)) form_input_invites[component_name] = io.invite(component_name, { up: id })
+  if (invite) io.accept(invite)
+
+  const program_el = await program({ ...subs[0] }, program_invite)
+  program_el.classList.add('program-bar', 'hide')
+  program_placeholder.replaceWith(program_el)
+
+  const steps_wizard_el = await steps_wizard({ ...subs[1] }, steps_wizard_invite)
+  steps_wizard_el.classList.add('steps-wizard-bar', 'hide')
+  steps_wizard_placeholder.replaceWith(steps_wizard_el)
+
+  const form_input_elements = {}
+
+  for (const [index, [component_name, component_fn]] of Object.entries(component_modules).entries()) {
+    const final_index = index + 2
+    const sub_entry = subs[final_index] || { sid: opts.sid }
+    const element = await component_fn({ ...sub_entry }, form_input_invites[component_name])
+    element.classList.add('form-inputs', 'hide')
+    form_input_elements[component_name] = element
+    form_input_placeholder.parentNode.insertBefore(element, form_input_placeholder)
+  }
+
+  form_input_placeholder.remove()
 
   return el
 
@@ -2389,6 +2393,10 @@ async function form_input (opts, invite) {
   let input_accessible = true
 
   const { io, _ } = net(id)
+  const parent_handler = {
+    step_data,
+    reset_data
+  }
   io.on = {
     up: io_up()
   }
@@ -2431,10 +2439,6 @@ async function form_input (opts, invite) {
   }
 
   await sdb.watch(onbatch)
-  const parent_handler = {
-    step_data,
-    reset_data
-  }
 
   return el
 
@@ -2771,6 +2775,8 @@ async function graph_viewer (opts, invite) {
     up: io_up(),
     graph_explorer: io_graph_explorer()
   }
+  // invites before io.accept: net holds what is sent to a child until the child accepts
+  const graph_explorer_invite = io.invite('graph_explorer', { storage: id })
   if (invite) io.accept(invite)
 
   const on = {
@@ -2786,7 +2792,7 @@ async function graph_viewer (opts, invite) {
 
   const subs = await sdb.watch(onbatch)
 
-  const explorer_el = await graph_explorer(subs[0], io.invite('graph_explorer', { storage: id }))
+  const explorer_el = await graph_explorer(subs[0], graph_explorer_invite)
   graph_explorer_connected = true
   if (latest_entries) _.graph_explorer('db_initialized', {}, { entries: latest_entries })
   shadow.append(explorer_el)
@@ -3300,6 +3306,10 @@ async function program (opts, invite) {
   }
 
   const { io } = net(id)
+  const parent_handler = {
+    display_result,
+    update_data
+  }
   io.on = {
     up: io_up()
   }
@@ -3311,11 +3321,6 @@ async function program (opts, invite) {
   shadow.adoptedStyleSheets = [sheet]
 
   await sdb.watch(onbatch)
-
-  const parent_handler = {
-    display_result,
-    update_data
-  }
 
   return el
 
@@ -3453,26 +3458,32 @@ async function program_container (opts, invite) {
     graph_explorer: io_graph_explorer(),
     docs_window: io_docs_window()
   }
+  // invites before io.accept: net holds what is sent to a child until the child accepts
+  const actions_invite = io.invite('actions', { up: id })
+  const tabbed_editor_invite = io.invite('tabbed_editor', { up: id })
+  const docs_window_invite = io.invite('docs_window', { up: id })
+  const graph_explorer_invite = io.invite('graph_explorer', { up: id })
+  const console_history_invite = io.invite('console_history', { up: id })
   if (invite) io.accept(invite)
 
-  actions_el = await actions({ ...subs[1] }, io.invite('actions', { up: id }))
+  actions_el = await actions({ ...subs[1] }, actions_invite)
   actions_el.classList.add('actions')
   actions_placeholder.replaceWith(actions_el)
 
-  tabbed_editor_el = await tabbed_editor({ ...subs[2] }, io.invite('tabbed_editor', { up: id }))
+  tabbed_editor_el = await tabbed_editor({ ...subs[2] }, tabbed_editor_invite)
   tabbed_editor_el.classList.add('tabbed-editor')
   tabbed_editor_placeholder.replaceWith(tabbed_editor_el)
 
-  docs_window_el = await docs_window({ ...subs[4] }, io.invite('docs_window', { up: id }))
+  docs_window_el = await docs_window({ ...subs[4] }, docs_window_invite)
   docs_window_el.classList.add('docs-window')
   docs_window_el.classList.add('hide')
   docs_window_placeholder.replaceWith(docs_window_el)
 
-  graph_explorer_el = await graph_viewer({ ...subs[3] }, io.invite('graph_explorer', { up: id }))
+  graph_explorer_el = await graph_viewer({ ...subs[3] }, graph_explorer_invite)
   graph_explorer_el.classList.add('graph-explorer')
   graph_explorer_placeholder.replaceWith(graph_explorer_el)
 
-  console_history_el = await console_history({ ...subs[0] }, io.invite('console_history', { up: id }))
+  console_history_el = await console_history({ ...subs[0] }, console_history_invite)
   console_history_el.classList.add('console-history')
   console_placeholder.replaceWith(console_history_el)
   let console_view = false
@@ -6032,6 +6043,9 @@ async function tabsbar (opts, invite) {
     tabs: io_tabs(),
     task_manager: io_task_manager()
   }
+  // invites before io.accept: net holds what is sent to a child until the child accepts
+  const tabs_invite = io.invite('tabs', { up: id })
+  const task_manager_invite = io.invite('task_manager', { up: id })
   if (invite) {
     io.accept(invite)
     const data = {
@@ -6082,11 +6096,11 @@ async function tabsbar (opts, invite) {
       _.task_manager('docs_toggle', {}, { active: docs_toggle_active })
     }
   }
-  const tabs = await tabs_component({ ...subs[0] }, io.invite('tabs', { up: id }))
+  const tabs = await tabs_component({ ...subs[0] }, tabs_invite)
   tabs.classList.add('tabs-bar')
   shadow.querySelector('tabs').replaceWith(tabs)
 
-  const task_mgr = await task_manager({ ...subs[1] }, io.invite('task_manager', { up: id }))
+  const task_mgr = await task_manager({ ...subs[1] }, task_manager_invite)
   task_mgr.classList.add('bar-btn')
   shadow.querySelector('task-manager').replaceWith(task_mgr)
 
@@ -6688,17 +6702,21 @@ async function taskbar (opts, invite) {
     action_executor: io_action_executor(),
     tabsbar: io_tabsbar()
   }
+  // invites before io.accept: net holds what is sent to a child until the child accepts
+  const action_bar_invite = io.invite('action_bar', { up: id })
+  const action_executor_invite = io.invite('action_executor', { up: id })
+  const tabsbar_invite = io.invite('tabsbar', { up: id })
   if (invite) io.accept(invite)
 
-  const action_bar_el = await action_bar({ ...subs[0] }, io.invite('action_bar', { up: id }))
+  const action_bar_el = await action_bar({ ...subs[0] }, action_bar_invite)
   action_bar_el.classList.add('replaced-action-bar')
   action_bar_slot.replaceWith(action_bar_el)
 
-  const action_executor_el = await action_executor({ ...subs[1] }, io.invite('action_executor', { up: id }))
+  const action_executor_el = await action_executor({ ...subs[1] }, action_executor_invite)
   action_executor_el.classList.add('replaced-action-executor')
   action_executor_slot.replaceWith(action_executor_el)
 
-  const tabsbar_el = await tabsbar({ ...subs[2] }, io.invite('tabsbar', { up: id }))
+  const tabsbar_el = await tabsbar({ ...subs[2] }, tabsbar_invite)
   tabsbar_el.classList.add('replaced-tabsbar')
   tabsbar_slot.replaceWith(tabsbar_el)
 
