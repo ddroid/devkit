@@ -85,6 +85,7 @@ async function devkit (opts, invite) {
     return function onmessage_from_root (msg) {
       const action_handlers = {
         update_actions_for_app: root_update_actions_for_app,
+        state_entries: send_program_container,
         update_quick_actions_for_app: root_forward_taskbar,
         update_steps_wizard_for_app: root_forward_taskbar,
         tile_focus_changed: root_forward_taskbar,
@@ -119,7 +120,10 @@ async function devkit (opts, invite) {
         ui_focus: program_container_forward_ui_focus,
         set_doc_display_handler: program_container_forward_up,
         action_auto_completed: program_container_forward_up,
-        action_complete: program_container_forward_up
+        action_complete: program_container_forward_up,
+        admin_put: program_container_forward_up,
+        admin_register_dataset: program_container_forward_up,
+        admin_switch_dataset: program_container_forward_up
       }
       const handler = action_handlers[msg.type] || program_container_forward_taskbar
       handler(msg)
@@ -2767,6 +2771,7 @@ async function graph_viewer (opts, invite) {
 
   let db = null
   let latest_entries = null
+  let state_root = null
   let graph_explorer_connected = false
 
   // Protocol
@@ -2802,6 +2807,7 @@ async function graph_viewer (opts, invite) {
   function io_up () {
     const parent_handlers = {
       execute_step: parent_execute_step,
+      state_entries: parent_state_entries,
       set_mode: parent_forward_to_graph_explorer,
       set_search_query: parent_forward_to_graph_explorer,
       select_nodes: parent_forward_to_graph_explorer,
@@ -2828,6 +2834,21 @@ async function graph_viewer (opts, invite) {
       const data = command.data !== undefined ? command.data : {}
       _.graph_explorer(command.type, refs, data)
     }
+  }
+
+  // the page's STATE entries replace entries.json, graph-explorer needs the root under '/'
+  function parent_state_entries (msg) {
+    const { root, entries } = msg.data
+    const graph = {}
+    for (const [path, entry] of Object.entries(entries)) {
+      graph[to_graph_path(path)] = { ...entry, subs: entry.subs && entry.subs.map(to_graph_path), hubs: entry.hubs && entry.hubs.map(to_graph_path) }
+    }
+    state_root = root
+    db = graphdb(graph)
+    latest_entries = graph
+    _.graph_explorer('db_initialized', msg.head ? { cause: msg.head } : {}, { entries: graph })
+
+    function to_graph_path (path) { return path === root ? '/' : path }
   }
 
   function parent_forward_to_graph_explorer (msg) {
@@ -2864,6 +2885,7 @@ async function graph_viewer (opts, invite) {
   function inject ({ data }) { sheet.replaceSync(data.join('\n')) }
 
   function on_entries ({ data }) {
+    if (state_root) return
     if (!data || !data[0]) {
       console.error('Entries data is missing or empty.')
       latest_entries = {}
@@ -2895,7 +2917,7 @@ async function graph_viewer (opts, invite) {
   // ---------------------------------------------------------
 
   function io_graph_explorer () {
-    return function graph_explorer_protocol(msg) {
+    return function graph_explorer_protocol (msg) {
       const { type } = msg
       const db_handler = {
         db_get: params => db.get(params.path),
@@ -2909,7 +2931,17 @@ async function graph_viewer (opts, invite) {
       if (type.startsWith('db_')) {
         handle_db_request(msg)
       } else {
-        _.up(msg.type, msg.head ? { cause: msg.head } : {}, msg.data)
+        const data = type === 'admin_register_dataset' ? map_dataset_root(msg.data) : msg.data
+        _.up(msg.type, msg.head ? { cause: msg.head } : {}, data)
+      }
+
+      function map_dataset_root (data) {
+        if (!state_root || !data || !data.dataset || !data.dataset['/']) return data
+        const dataset = {}
+        for (const [path, files] of Object.entries(data.dataset)) {
+          dataset[path === '/' ? state_root : path] = files
+        }
+        return { ...data, dataset }
       }
 
       function handle_db_request ({ head, type, data }) {
@@ -3677,6 +3709,7 @@ async function program_container (opts, invite) {
         tab_close_clicked: onmessage_tab_close_clicked,
         switch_tab: onmessage_switch_tab,
         entry_toggled: onmessage_entry_toggled,
+        state_entries: onmessage_state_entries,
         execute_step: onmessage_execute_step,
         display_doc: onmessage_display_doc,
         load_actions: onmessage_send_actions,
@@ -3694,6 +3727,7 @@ async function program_container (opts, invite) {
         _.console_history('record_closed_tab', msg.head ? { cause: msg.head } : {}, msg.data)
       }
       function onmessage_entry_toggled (msg) { _.graph_explorer(msg.type, msg.head ? { cause: msg.head } : {}, msg.data) }
+      function onmessage_state_entries (msg) { _.graph_explorer(msg.type, msg.head ? { cause: msg.head } : {}, msg.data) }
       function onmessage_execute_step (msg) {
         if (!msg.data || !Array.isArray(msg.data.commands) || msg.data.commands.length === 0) return
         set_panel_visibility(graph_explorer_el, true)
@@ -10135,7 +10169,7 @@ function net(id) {
 (function (__filename){(function (){
 const STATE = require('STATE')
 const statedb = STATE(__filename)
-statedb.admin()
+const admin = statedb.admin()
 const { id, sdb } = statedb(defaults)
 const { drive } = sdb
 const net = require('net')
@@ -10174,6 +10208,11 @@ async function boot () {
   const shadow = document.body.attachShadow({ mode: 'closed' })
   shadow.adoptedStyleSheets = [sheet]
   shadow.append(await devkit({ ...sub }, io.invite('devkit', { up: id })))
+  send_state_entries()
+  admin.on(send_state_entries)
+
+  // the whole tree (devkit > program_container > graph_viewer) has accepted its invites once devkit resolves
+  function send_state_entries () { _.devkit('state_entries', {}, { root: id, entries: sdb.admin.get_all() }) }
 
   async function onbatch (batch) {
     for (const { type, paths } of batch) {
@@ -10190,7 +10229,10 @@ async function boot () {
       const action_handlers = {
         set_docs_mode: handle_set_docs_mode,
         set_doc_display_handler: handle_set_doc_display_handler,
-        focused_app_changed: handle_focused_app_changed
+        focused_app_changed: handle_focused_app_changed,
+        admin_put: handle_admin_put,
+        admin_register_dataset: handle_admin_register_dataset,
+        admin_switch_dataset: handle_admin_switch_dataset
       }
       const handler = action_handlers[msg.type] || handle_unknown
       handler(msg)
@@ -10204,6 +10246,27 @@ async function boot () {
       _.devkit('update_actions_for_app', refs, actions)
       _.devkit('update_quick_actions_for_app', refs, actions)
       _.devkit('update_steps_wizard_for_app', refs, actions)
+    }
+    async function handle_admin_put (msg) {
+      const { path, value } = msg.data || {}
+      if (!path) return
+      try {
+        await sdb.admin.drive.put(path, value)
+      } catch (err) {
+        console.error('page: admin_put failed', err)
+      }
+    }
+    function handle_admin_register_dataset (msg) {
+      const { type, name, dataset } = msg.data || {}
+      if (!type || !name || !dataset) return
+      sdb.admin.register({ type, name, dataset })
+      send_state_entries()
+    }
+    function handle_admin_switch_dataset (msg) {
+      const { type, name } = msg.data || {}
+      if (!type) return
+      sdb.admin.swtch({ type, name })
+      send_state_entries()
     }
     function handle_unknown (msg) { console.warn('page: unhandled message from devkit', msg) }
   }
