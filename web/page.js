@@ -60,7 +60,10 @@ async function boot () {
       const action_handlers = {
         set_docs_mode: handle_set_docs_mode,
         set_doc_display_handler: handle_set_doc_display_handler,
-        focused_app_changed: handle_focused_app_changed
+        focused_app_changed: handle_focused_app_changed,
+        admin_put: handle_admin_put,
+        admin_register_dataset: handle_admin_register_dataset,
+        admin_switch_dataset: handle_admin_switch_dataset
       }
       const handler = action_handlers[msg.type] || handle_unknown
       handler(msg)
@@ -74,6 +77,27 @@ async function boot () {
       _.devkit('update_actions_for_app', refs, actions)
       _.devkit('update_quick_actions_for_app', refs, actions)
       _.devkit('update_steps_wizard_for_app', refs, actions)
+    }
+    async function handle_admin_put (msg) {
+      const { path, value } = msg.data || {}
+      if (!path) return
+      try {
+        await sdb.admin.drive.put(path, value)
+      } catch (err) {
+        console.error('page: admin_put failed', err)
+      }
+    }
+    function handle_admin_register_dataset (msg) {
+      const { type, name, dataset } = msg.data || {}
+      if (!type || !name || !dataset) return
+      sdb.admin.register({ type, name, dataset })
+      send_state_entries()
+    }
+    function handle_admin_switch_dataset (msg) {
+      const { type, name } = msg.data || {}
+      if (!type) return
+      sdb.admin.swtch({ type, name })
+      send_state_entries()
     }
     function handle_unknown (msg) { console.warn('page: unhandled message from devkit', msg) }
   }
