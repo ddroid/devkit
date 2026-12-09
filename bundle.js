@@ -4912,9 +4912,8 @@ async function tabbed_editor (opts, invite) {
   }
 
   function create_editor (tab_data) {
-    const parsed_data = JSON.parse(tab_data[0])
-    const file_content = files[parsed_data.id] || ''
-    // console.log('Creating editor for:', parsed_data)
+    const file_content = files[tab_data.id] || ''
+    // console.log('Creating editor for:', tab_data)
 
     editor_content.replaceChildren()
 
@@ -4922,13 +4921,13 @@ async function tabbed_editor (opts, invite) {
     <div class="code-editor">
     <div class="editor-wrapper">
       <div class="line-numbers"></div>
-      <textarea class="code-area" placeholder="Start editing ${parsed_data.name || parsed_data.id}...">${file_content}</textarea>
+      <textarea class="code-area" placeholder="Start editing ${tab_data.name || tab_data.id}...">${file_content}</textarea>
     </div>
     </div>`
     const editor = editor_content.querySelector('.code-editor')
     const line_numbers = editor_content.querySelector('.line-numbers')
     const code_area = editor_content.querySelector('.code-area')
-    current_editor = { editor, code_area, line_numbers, tab_data: parsed_data }
+    current_editor = { editor, code_area, line_numbers, tab_data }
 
     code_area.oninput = handle_code_input
     code_area.onscroll = handle_code_scroll
@@ -4989,8 +4988,10 @@ async function tabbed_editor (opts, invite) {
   function onfiles (data) { files = data[0] }
 
   function onactivetab (data) {
-    if (data.id !== active_tab) {
-      switch_to_tab(data)
+    const tab_data = typeof data[0] === 'string' ? JSON.parse(data[0]) : data[0]
+    if (!tab_data) return
+    if (tab_data.id !== active_tab) {
+      switch_to_tab(tab_data)
     }
   }
 
