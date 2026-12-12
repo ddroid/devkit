@@ -48,6 +48,6 @@
     ]
   },
   "dependencies": {
-    "graph-explorer": "github:ddroid/graph-explorer#c15fe070df5f9b1929377f01352e191833b7daa2"
+    "graph-explorer": "github:ddroid/graph-explorer#32a517c32749ed7eb63aebc385b2cf05089575a0"
   }
 }
