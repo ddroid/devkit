@@ -6,6 +6,7 @@
   "scripts": {
     "start": "budo web/page.js:bundle.js --dir . --live --open -- -i STATE -i net -i DOCS",
     "build": "browserify web/page.js -i STATE -i net -i DOCS -o bundle.js",
+    "build:sys": "browserify web/sys.js -i STATE -i net -i DOCS -o sys.bundle.js",
     "lint": "standardx --fix",
     "test": "vitest run"
   },
@@ -44,6 +45,7 @@
     "ignore": [
       "**/node_modules/**",
       "**/bundle.js",
+      "**/sys.bundle.js",
       "!**/lib/node_modules/**"
     ]
   },
